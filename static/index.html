@@ -300,6 +300,18 @@
       font-size: 0.85rem;
     }
 
+    .install-hint {
+      display: none;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #0b0f19;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+
     .app-bar-footer a {
       color: #93c5fd;
       text-decoration: none;
@@ -408,7 +420,7 @@
         type="button"
         id="installPwaBtn"
         onclick="triggerPwaInstall()"
-        style="display: none; padding: 8px 14px; font-size: 0.85rem;"
+        style="padding: 8px 14px; font-size: 0.85rem;"
       >
         Install App
       </button>
@@ -419,6 +431,7 @@
         Download APK
       </a>
     </div>
+    <div id="installHint" class="install-hint" role="status"></div>
   </div>
 
   <script>
@@ -579,28 +592,81 @@
     }
 
     let deferredInstallPrompt = null;
+
+    function isIosDevice() {
+      const ua = navigator.userAgent || "";
+      return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    }
+
+    function isStandaloneMode() {
+      return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    }
+
+    function showInstallHint(text) {
+      const hint = document.getElementById("installHint");
+      if (!hint) return;
+      hint.textContent = text;
+      hint.style.display = "block";
+    }
+
+    function syncInstallButtonState() {
+      const btn = document.getElementById("installPwaBtn");
+      if (!btn) return;
+      if (isStandaloneMode()) {
+        btn.textContent = "App Installed";
+        btn.disabled = true;
+      } else {
+        btn.textContent = "Install App";
+        btn.disabled = false;
+      }
+    }
+
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
-      const btn = document.getElementById("installPwaBtn");
-      if (btn) btn.style.display = "inline-block";
+      syncInstallButtonState();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      syncInstallButtonState();
+      showInstallHint("OmniFetch is installed on your device.");
     });
 
     async function triggerPwaInstall() {
-      if (!deferredInstallPrompt) return;
-      deferredInstallPrompt.prompt();
-      await deferredInstallPrompt.userChoice;
-      deferredInstallPrompt = null;
-      const btn = document.getElementById("installPwaBtn");
-      if (btn) btn.style.display = "none";
+      if (isStandaloneMode()) {
+        showInstallHint("OmniFetch is already running in standalone app mode.");
+        return;
+      }
+
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        syncInstallButtonState();
+        return;
+      }
+
+      if (isIosDevice()) {
+        showInstallHint(
+          "On iPhone/iPad (Safari): tap Share (square with arrow) and choose \"Add to Home Screen\"."
+        );
+        return;
+      }
+
+      showInstallHint(
+        "On Windows (Chrome/Edge): click the Install icon in the address bar, or open the browser menu (⋮ / •••) and select \"Cast, save, and share → Install OmniFetch\" or \"Apps → Install this site as an app\"."
+      );
     }
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+        syncInstallButtonState();
       });
     }
 
+    syncInstallButtonState();
     checkServerHealth();
   </script>
 </body>
