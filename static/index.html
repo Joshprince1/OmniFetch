@@ -255,13 +255,27 @@
     .ad-slot {
       margin-top: 18px;
       padding: 12px;
-      min-height: 60px;
+      min-height: 64px;
       border-radius: 10px;
       border: 1px dashed var(--border);
       background: rgba(11, 15, 25, 0.65);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
       text-align: center;
       color: var(--muted);
       font-size: 0.82rem;
+      overflow: hidden;
+    }
+
+    .ad-network-box {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
     }
 
     .app-bar-footer {
@@ -348,10 +362,19 @@
     <div class="banner banner-error" id="errorBanner" role="alert"></div>
     <a class="download-cta" id="saveLink" href="#" download>Save File to Device</a>
 
-    <!-- Single Ad Slot: Paste your Adsterra or Monetag banner script inside #adSlotTop -->
-    <div id="adSlotTop" class="ad-slot">
-      <!-- PASTE YOUR ADSTERRA OR MONETAG BANNER SCRIPT HERE -->
-      <span>Sponsored Ad Slot</span>
+    <!-- Adsterra & Monetag Banner Slot inside #adSlotTop -->
+    <div id="adSlotTop" class="ad-slot" aria-label="Sponsored Banner">
+      <!-- Adsterra Banner Container -->
+      <div id="adsterraBanner" class="ad-network-box">
+        <!-- Replace with your exact Adsterra banner <script> snippet -->
+        <script async="async" data-cfasync="false" src="YOUR_ADSTERRA_BANNER_SCRIPT_URL"></script>
+      </div>
+
+      <!-- Monetag Banner Container -->
+      <div id="monetagBanner" class="ad-network-box">
+        <!-- Replace with your exact Monetag banner <script> snippet -->
+        <script async="async" data-cfasync="false" src="YOUR_MONETAG_BANNER_SCRIPT_URL"></script>
+      </div>
     </div>
 
     <div class="app-bar-footer">
