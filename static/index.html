@@ -263,15 +263,27 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 10px;
+      gap: 12px;
       text-align: center;
       color: var(--muted);
       font-size: 0.82rem;
       overflow: hidden;
     }
 
-    .ad-network-box {
-      width: 100%;
+    .ad-banner-300x250 {
+      width: 300px;
+      max-width: 100%;
+      min-height: 250px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .ad-banner-320x50 {
+      width: 320px;
+      max-width: 100%;
+      min-height: 50px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -362,18 +374,32 @@
     <div class="banner banner-error" id="errorBanner" role="alert"></div>
     <a class="download-cta" id="saveLink" href="#" download>Save File to Device</a>
 
-    <!-- Adsterra & Monetag Banner Slot inside #adSlotTop -->
+    <!-- OmniFetch Banner Slot (#adSlotTop): 300x250 + 320x50 -->
     <div id="adSlotTop" class="ad-slot" aria-label="Sponsored Banner">
-      <!-- Adsterra Banner Container -->
-      <div id="adsterraBanner" class="ad-network-box">
-        <!-- Replace with your exact Adsterra banner <script> snippet -->
-        <script async="async" data-cfasync="false" src="YOUR_ADSTERRA_BANNER_SCRIPT_URL"></script>
+      <div id="banner300x250" class="ad-banner-300x250">
+        <script>
+          atOptions = {
+            'key' : 'b5c885c8c1b14b04347b05821c9ac97d',
+            'format' : 'iframe',
+            'height' : 250,
+            'width' : 300,
+            'params' : {}
+          };
+        </script>
+        <script data-cfasync="false" src="https://bellnewyork.org/22/b5c885c8c1b14b04347b05821c9ac97d"></script>
       </div>
 
-      <!-- Monetag Banner Container -->
-      <div id="monetagBanner" class="ad-network-box">
-        <!-- Replace with your exact Monetag banner <script> snippet -->
-        <script async="async" data-cfasync="false" src="YOUR_MONETAG_BANNER_SCRIPT_URL"></script>
+      <div id="banner320x50" class="ad-banner-320x50">
+        <script>
+          atOptions = {
+            'key' : 'fe2dca0be3deb23392936c82f696ceaa',
+            'format' : 'iframe',
+            'height' : 50,
+            'width' : 320,
+            'params' : {}
+          };
+        </script>
+        <script data-cfasync="false" src="https://bellnewyork.org/22/fe2dca0be3deb23392936c82f696ceaa"></script>
       </div>
     </div>
 
