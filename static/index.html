@@ -1,0 +1,364 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniFetch — Universal Video & MP3 Downloader</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --border: #23304d;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --warn-border: rgba(245, 158, 11, 0.45);
+      --warn-text: #fbbf24;
+      --err-bg: rgba(239, 68, 68, 0.14);
+      --err-border: rgba(239, 68, 68, 0.45);
+      --err-text: #fca5a5;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .container {
+      width: 100%;
+      max-width: 680px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; gap: 10px; flex-wrap: wrap; }
+    .brand { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.5px; }
+    .brand span { color: var(--accent); }
+    .badge { font-size: 0.75rem; background: #1e293b; color: var(--muted); padding: 4px 10px; border-radius: 999px; }
+    .banner {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      line-height: 1.45;
+      margin-bottom: 16px;
+      border: 1px solid transparent;
+    }
+    .banner-warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+    .banner-error {
+      background: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-text);
+      margin-top: 14px;
+      margin-bottom: 0;
+    }
+    .input-row { display: flex; gap: 10px; margin-bottom: 16px; }
+    input[type="url"] {
+      flex: 1;
+      background: #0b0f19;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 13px 16px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+    input[type="url"]:focus { border-color: var(--accent); }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 13px 20px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; }
+    select {
+      width: 100%;
+      background: #0b0f19;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .preview {
+      display: none;
+      gap: 16px;
+      background: #0b0f19;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 18px;
+      align-items: center;
+    }
+    .preview img { width: 136px; height: 80px; object-fit: cover; border-radius: 8px; background: #1e293b; }
+    .preview-meta h3 { margin: 0 0 6px 0; font-size: 0.98rem; line-height: 1.3; }
+    .preview-meta p { margin: 0; font-size: 0.8rem; color: var(--muted); }
+    .progress-box { display: none; margin-top: 16px; }
+    .bar-bg { width: 100%; height: 10px; background: #0b0f19; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.25s; }
+    .status-line { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); margin-top: 8px; }
+    .download-cta {
+      display: none;
+      margin-top: 16px;
+      text-align: center;
+      background: var(--success);
+      color: #052e16;
+      text-decoration: none;
+      padding: 13px;
+      border-radius: 10px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="brand">Omni<span>Fetch</span></div>
+      <div class="badge">YouTube • X • Threads • LinkedIn • Facebook</div>
+    </div>
+
+    <div class="banner banner-warn" id="healthBanner"></div>
+
+    <div class="input-row">
+      <input type="url" id="urlInput" placeholder="Paste video or post link here..." />
+      <button id="inspectBtn" onclick="inspectUrl()">Preview</button>
+    </div>
+
+    <div class="controls">
+      <div>
+        <label for="modeSelect">Format</label>
+        <select id="modeSelect" onchange="updateQualityOptions()">
+          <option value="video">Video (MP4)</option>
+          <option value="audio">Audio Only (MP3)</option>
+        </select>
+      </div>
+      <div>
+        <label for="qualitySelect">Quality / Bitrate</label>
+        <select id="qualitySelect">
+          <option value="best">Best Available</option>
+          <option value="1080">1080p HD</option>
+          <option value="720">720p HD</option>
+          <option value="480">480p SD</option>
+        </select>
+      </div>
+      <div>
+        <label for="browserSelect">Session Cookies (Auth)</label>
+        <select id="browserSelect">
+          <option value="none">None (Public)</option>
+          <option value="chrome">Chrome</option>
+          <option value="edge">Microsoft Edge</option>
+          <option value="firefox">Firefox</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="preview" id="previewCard">
+      <img id="thumbImg" src="" alt="Thumbnail" />
+      <div class="preview-meta">
+        <h3 id="mediaTitle">Title</h3>
+        <p id="mediaSub">Platform • Uploader</p>
+      </div>
+    </div>
+
+    <button id="fetchBtn" style="width: 100%;" onclick="startDownload()">Fetch & Convert</button>
+
+    <div class="progress-box" id="progressBox">
+      <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
+      <div class="status-line">
+        <span id="statusText">Initializing...</span>
+        <span id="pctText">0%</span>
+      </div>
+    </div>
+
+    <div class="banner banner-error" id="errorBanner" role="alert"></div>
+    <a class="download-cta" id="saveLink" href="#" download>Save File to Device</a>
+  </div>
+
+  <script>
+    function showHealthBanner(message) {
+      const el = document.getElementById("healthBanner");
+      el.textContent = message;
+      el.style.display = "block";
+    }
+
+    async function checkServerHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) {
+          showHealthBanner("Server health check returned an unexpected status. Some features may not work properly.");
+          return;
+        }
+        const data = await res.json();
+        if (!data.ffmpeg_installed) {
+          showHealthBanner(
+            "FFmpeg is not detected on PATH. MP3 conversion and merging separate video/audio streams will fail until FFmpeg is installed and Uvicorn is restarted."
+          );
+        }
+      } catch (err) {
+        showHealthBanner(
+          "Could not reach /health on the OmniFetch backend. Verify that Uvicorn is running on http://127.0.0.1:8000."
+        );
+      }
+    }
+
+    function updateQualityOptions() {
+      const mode = document.getElementById("modeSelect").value;
+      const q = document.getElementById("qualitySelect");
+      if (mode === "audio") {
+        q.innerHTML = `
+          <option value="320">320 kbps (High)</option>
+          <option value="192" selected>192 kbps (Standard)</option>
+          <option value="128">128 kbps (Compact)</option>
+        `;
+      } else {
+        q.innerHTML = `
+          <option value="best" selected>Best Available</option>
+          <option value="1080">1080p HD</option>
+          <option value="720">720p HD</option>
+          <option value="480">480p SD</option>
+        `;
+      }
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("errorBanner");
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    function clearAlerts() {
+      const errEl = document.getElementById("errorBanner");
+      errEl.textContent = "";
+      errEl.style.display = "none";
+      document.getElementById("saveLink").style.display = "none";
+    }
+
+    async function inspectUrl() {
+      clearAlerts();
+      const url = document.getElementById("urlInput").value.trim();
+      const browser = document.getElementById("browserSelect").value;
+      if (!url) return showError("Please paste a valid URL first.");
+
+      const btn = document.getElementById("inspectBtn");
+      btn.disabled = true;
+      btn.textContent = "Checking...";
+
+      try {
+        const res = await fetch("/api/inspect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, browser })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Could not inspect URL.");
+
+        document.getElementById("thumbImg").src = data.thumbnail || "";
+        document.getElementById("mediaTitle").textContent = data.title;
+        const mins = data.duration ? `${Math.floor(data.duration / 60)}m ${data.duration % 60}s` : "Live/Clip";
+        document.getElementById("mediaSub").textContent = `${data.platform} • ${data.uploader} • ${mins}`;
+        document.getElementById("previewCard").style.display = "flex";
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Preview";
+      }
+    }
+
+    async function startDownload() {
+      clearAlerts();
+      const url = document.getElementById("urlInput").value.trim();
+      const mode = document.getElementById("modeSelect").value;
+      const quality = document.getElementById("qualitySelect").value;
+      const browser = document.getElementById("browserSelect").value;
+      if (!url) return showError("Please paste a valid URL first.");
+
+      const fetchBtn = document.getElementById("fetchBtn");
+      fetchBtn.disabled = true;
+      document.getElementById("progressBox").style.display = "block";
+      document.getElementById("barFill").style.width = "5%";
+      document.getElementById("statusText").textContent = "Starting extraction...";
+      document.getElementById("pctText").textContent = "0%";
+
+      try {
+        const res = await fetch("/api/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, mode, quality, browser })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to start download.");
+
+        pollStatus(data.job_id);
+      } catch (err) {
+        showError(err.message);
+        fetchBtn.disabled = false;
+      }
+    }
+
+    function pollStatus(jobId) {
+      const interval = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/status/${jobId}`);
+          const job = await res.json();
+          if (!res.ok) throw new Error(job.detail || "Could not check job status.");
+
+          document.getElementById("barFill").style.width = `${job.progress}%`;
+          document.getElementById("pctText").textContent = `${job.progress}%`;
+
+          if (job.status === "downloading") {
+            document.getElementById("statusText").textContent = `Downloading ${job.speed ? "(" + job.speed + ")" : "..."}`;
+          } else if (job.status === "converting") {
+            document.getElementById("statusText").textContent = "Processing with FFmpeg...";
+          } else if (job.status === "completed") {
+            clearInterval(interval);
+            document.getElementById("statusText").textContent = "Ready!";
+            document.getElementById("fetchBtn").disabled = false;
+            const link = document.getElementById("saveLink");
+            link.href = `/api/file/${encodeURIComponent(job.filename)}`;
+            link.textContent = `Download ${job.filename}`;
+            link.style.display = "block";
+          } else if (job.status === "error") {
+            clearInterval(interval);
+            document.getElementById("fetchBtn").disabled = false;
+            showError(job.error || "Download failed.");
+          }
+        } catch (e) {
+          clearInterval(interval);
+          document.getElementById("fetchBtn").disabled = false;
+          showError(e.message || "Lost connection to local OmniFetch server.");
+        }
+      }, 800);
+    }
+
+    checkServerHealth();
+  </script>
+</body>
+</html>
