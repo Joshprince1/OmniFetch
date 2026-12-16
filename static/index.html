@@ -136,6 +136,8 @@
       font-weight: 700;
     }
   </style>
+  <link rel="manifest" href="/static/manifest.json">
+  <meta name="theme-color" content="#3b82f6">
 </head>
 <body>
   <div class="container">
@@ -360,5 +362,34 @@
 
     checkServerHealth();
   </script>
+<div id="adSlotTop" style="margin-top:16px;text-align:center;min-height:50px;">
+  <!-- Paste your Adsterra or Monetag banner script here -->
+</div>
+<div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:0.85rem;">
+  <button type="button" id="installPwaBtn" onclick="triggerPwaInstall()" style="display:none;padding:8px 14px;font-size:0.85rem;cursor:pointer;">Install App</button>
+  <a id="apkDownloadLink" href="https://github.com/Joshprince1/OmniFetch/releases/latest/download/omnifetch.apk" style="color:#93c5fd;text-decoration:none;">Download APK</a>
+</div>
+<script>
+  let deferredInstallPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = document.getElementById("installPwaBtn");
+    if (btn) btn.style.display = "inline-block";
+  });
+  async function triggerPwaInstall() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    const btn = document.getElementById("installPwaBtn");
+    if (btn) btn.style.display = "none";
+  }
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+    });
+  }
+</script>
 </body>
 </html>
