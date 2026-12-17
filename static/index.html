@@ -1,10 +1,20 @@
 ﻿<!DOCTYPE html>
 <html lang="en">
 <head>
+  <!-- ===================================================================== -->
+  <!-- OmniFetch Metadata, Favicon & Progressive Web App (PWA) Configuration  -->
+  <!-- ===================================================================== -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="OmniFetch — Universal Video &amp; MP3 Downloader for YouTube, Facebook, TikTok, Instagram, X, Threads, LinkedIn, and Pinterest." />
   <title>OmniFetch — Universal Video &amp; MP3 Downloader</title>
 
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0f19'/%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='none' stroke='%233b82f6' stroke-width='3'/%3E%3Cpath d='M32 15v24m0 0-10-10m10 10 10-10M18 47h28' stroke='%233b82f6' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E"
+  />
+  <link rel="shortcut icon" href="/static/icon-192.png" />
   <link rel="manifest" href="/static/manifest.json" />
   <meta name="theme-color" content="#3b82f6" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
@@ -13,6 +23,9 @@
   <meta name="apple-mobile-web-app-title" content="OmniFetch" />
 
   <style>
+    /* ===================================================================== */
+    /* Design System Tokens & Color Variables                                */
+    /* ===================================================================== */
     :root {
       --bg: #0b0f19;
       --card: #131a2a;
@@ -31,6 +44,9 @@
       --err-text: #fca5a5;
     }
 
+    /* ===================================================================== */
+    /* Base Reset & Page Layout                                              */
+    /* ===================================================================== */
     * {
       box-sizing: border-box;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -57,6 +73,9 @@
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
 
+    /* ===================================================================== */
+    /* Header, Brand & Platform Badges                                       */
+    /* ===================================================================== */
     .header {
       display: flex;
       justify-content: space-between;
@@ -98,8 +117,18 @@
       border: 1px solid var(--border);
       padding: 3px 9px;
       border-radius: 999px;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
     }
 
+    .platform-pill:hover {
+      border-color: rgba(59, 130, 246, 0.5);
+      color: #ffffff;
+      background: rgba(59, 130, 246, 0.08);
+    }
+
+    /* ===================================================================== */
+    /* Example URL Format Chips                                              */
+    /* ===================================================================== */
     .example-hints {
       display: flex;
       flex-wrap: wrap;
@@ -118,12 +147,18 @@
       border-radius: 6px;
       font-size: 0.74rem;
       cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
 
     .example-chip:hover {
       background: rgba(59, 130, 246, 0.22);
+      border-color: rgba(59, 130, 246, 0.55);
+      color: #ffffff;
     }
 
+    /* ===================================================================== */
+    /* Health & Error Banners                                                 */
+    /* ===================================================================== */
     .banner {
       display: none;
       padding: 12px 14px;
@@ -148,10 +183,13 @@
       margin-bottom: 0;
     }
 
+    /* ===================================================================== */
+    /* URL Input, Utility Bar & Primary Buttons                              */
+    /* ===================================================================== */
     .input-row {
       display: flex;
       gap: 10px;
-      margin-bottom: 16px;
+      margin-bottom: 10px;
       flex-wrap: wrap;
     }
 
@@ -165,10 +203,48 @@
       border-radius: 10px;
       font-size: 0.95rem;
       outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
 
     input[type="url"]:focus {
       border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+    }
+
+    .utility-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .utility-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mini-btn {
+      background: #0b0f19;
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+
+    .mini-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: #ffffff;
+      background: rgba(59, 130, 246, 0.12);
     }
 
     button {
@@ -179,11 +255,15 @@
       border-radius: 10px;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s;
+      transition: background 0.15s, transform 0.1s;
     }
 
-    button:hover {
+    button:hover:not(:disabled) {
       background: var(--accent-hover);
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
     }
 
     button:disabled {
@@ -191,6 +271,9 @@
       cursor: not-allowed;
     }
 
+    /* ===================================================================== */
+    /* Format, Quality & Session Cookie Controls                             */
+    /* ===================================================================== */
     .controls {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -219,8 +302,29 @@
       padding: 10px;
       border-radius: 8px;
       font-size: 0.9rem;
+      outline: none;
+      transition: border-color 0.15s;
     }
 
+    select:focus {
+      border-color: var(--accent);
+    }
+
+    .auth-note {
+      margin-top: -10px;
+      margin-bottom: 18px;
+      padding: 9px 12px;
+      border-radius: 9px;
+      background: rgba(11, 15, 25, 0.72);
+      border: 1px solid rgba(35, 48, 77, 0.8);
+      font-size: 0.76rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    /* ===================================================================== */
+    /* Metadata Preview Card                                                 */
+    /* ===================================================================== */
     .preview {
       display: none;
       gap: 16px;
@@ -258,6 +362,9 @@
       color: var(--muted);
     }
 
+    /* ===================================================================== */
+    /* Progress Bar & Download Call-To-Action                                */
+    /* ===================================================================== */
     .progress-box {
       display: none;
       margin-top: 16px;
@@ -296,8 +403,16 @@
       padding: 13px;
       border-radius: 10px;
       font-weight: 700;
+      transition: filter 0.15s;
     }
 
+    .download-cta:hover {
+      filter: brightness(1.05);
+    }
+
+    /* ===================================================================== */
+    /* Sponsored Banner Slots (#adSlotTop)                                   */
+    /* ===================================================================== */
     .ad-slot {
       margin-top: 18px;
       padding: 12px;
@@ -336,6 +451,9 @@
       overflow: hidden;
     }
 
+    /* ===================================================================== */
+    /* Footer, PWA Install Trigger & APK Link                                */
+    /* ===================================================================== */
     .app-bar-footer {
       margin-top: 16px;
       display: flex;
@@ -371,11 +489,13 @@
 </head>
 <body>
   <div class="container">
+    <!-- Top Branding & Platform Summary Badge -->
     <div class="header">
       <div class="brand">Omni<span>Fetch</span></div>
       <div class="badge">YouTube • Facebook • TikTok • Instagram • X • Threads • LinkedIn • Pinterest</div>
     </div>
 
+    <!-- Explicit Platform Pills for Visitors -->
     <div class="platform-strip" aria-label="Supported Platforms">
       <span class="platform-pill">YouTube</span>
       <span class="platform-pill">Facebook</span>
@@ -387,6 +507,7 @@
       <span class="platform-pill">Pinterest</span>
     </div>
 
+    <!-- Quick-Fill Example URL Prefix Chips -->
     <div class="example-hints" aria-label="Sample URL Formats">
       <span>Formats:</span>
       <span class="example-chip" onclick="fillExampleUrl('https://www.youtube.com/watch?v=')">YouTube</span>
@@ -399,8 +520,10 @@
       <span class="example-chip" onclick="fillExampleUrl('https://www.pinterest.com/pin/')">Pinterest</span>
     </div>
 
+    <!-- Server / FFmpeg Health Banner -->
     <div class="banner banner-warn" id="healthBanner"></div>
 
+    <!-- Main URL Input & Preview Trigger -->
     <div class="input-row">
       <input
         type="url"
@@ -410,6 +533,16 @@
       <button type="button" id="inspectBtn" onclick="inspectUrl()">Preview</button>
     </div>
 
+    <!-- Live Platform Detector & Clipboard Helpers -->
+    <div class="utility-row">
+      <span id="detectedPlatformLabel">Tip: Paste a direct post/reel/video URL and click Preview or press Enter.</span>
+      <div class="utility-actions">
+        <button type="button" class="mini-btn" onclick="pasteFromClipboard()">Paste Link</button>
+        <button type="button" class="mini-btn" onclick="clearUrlInput()">Clear</button>
+      </div>
+    </div>
+
+    <!-- Format, Quality/Bitrate & Session Cookie Controls -->
     <div class="controls">
       <div>
         <label for="modeSelect">Format</label>
@@ -431,7 +564,7 @@
 
       <div>
         <label for="browserSelect">Session Cookies (Auth)</label>
-        <select id="browserSelect">
+        <select id="browserSelect" onchange="updateAuthHelperText()">
           <option value="none">None (Public)</option>
           <option value="chrome">Chrome</option>
           <option value="edge">Microsoft Edge</option>
@@ -440,6 +573,12 @@
       </div>
     </div>
 
+    <!-- Contextual Auth / Cookie Guidance -->
+    <div class="auth-note" id="authHelperNote">
+      Public mode uses server/cookies.txt auth if configured. For age-restricted or login-gated items, select a logged-in browser locally or provide a matching cookies.txt file.
+    </div>
+
+    <!-- Media Metadata Preview Card -->
     <div class="preview" id="previewCard">
       <img id="thumbImg" src="" alt="Thumbnail" />
       <div class="preview-meta">
@@ -448,8 +587,10 @@
       </div>
     </div>
 
+    <!-- Primary Fetch & Convert Action -->
     <button type="button" id="fetchBtn" style="width: 100%;" onclick="startDownload()">Fetch &amp; Convert</button>
 
+    <!-- Download & FFmpeg Conversion Progress Display -->
     <div class="progress-box" id="progressBox">
       <div class="bar-bg">
         <div class="bar-fill" id="barFill"></div>
@@ -460,6 +601,7 @@
       </div>
     </div>
 
+    <!-- Error Alert & Completed File Download Button -->
     <div class="banner banner-error" id="errorBanner" role="alert"></div>
     <a class="download-cta" id="saveLink" href="#" download>Save File to Device</a>
 
@@ -492,6 +634,7 @@
       </div>
     </div>
 
+    <!-- PWA Install & Android APK Footer -->
     <div class="app-bar-footer">
       <button
         type="button"
@@ -512,13 +655,105 @@
   </div>
 
   <script>
+    /* ===================================================================== */
+    /* Platform Detection & Input Helpers                                    */
+    /* ===================================================================== */
+    function detectUrlPlatformLabel(rawUrl) {
+      const value = (rawUrl || "").trim().toLowerCase();
+      if (!value) {
+        return "Tip: Paste a direct post/reel/video URL and click Preview or press Enter.";
+      }
+      if (value.includes("youtube.com") || value.includes("youtu.be")) {
+        return "Detected source: YouTube";
+      }
+      if (value.includes("facebook.com") || value.includes("fb.watch")) {
+        return "Detected source: Facebook";
+      }
+      if (value.includes("tiktok.com")) {
+        return "Detected source: TikTok";
+      }
+      if (value.includes("instagram.com")) {
+        return "Detected source: Instagram";
+      }
+      if (value.includes("x.com") || value.includes("twitter.com")) {
+        return "Detected source: X";
+      }
+      if (value.includes("threads.net") || value.includes("threads.com")) {
+        return "Detected source: Threads";
+      }
+      if (value.includes("linkedin.com")) {
+        return "Detected source: LinkedIn";
+      }
+      if (value.includes("pinterest.com") || value.includes("pin.it")) {
+        return "Detected source: Pinterest";
+      }
+      return "Detected source: Custom / Supported Media URL";
+    }
+
+    function syncDetectedPlatformLabel() {
+      const input = document.getElementById("urlInput");
+      const label = document.getElementById("detectedPlatformLabel");
+      if (input && label) {
+        label.textContent = detectUrlPlatformLabel(input.value);
+      }
+    }
+
     function fillExampleUrl(prefix) {
       const input = document.getElementById("urlInput");
       if (!input) return;
       input.value = prefix;
       input.focus();
+      syncDetectedPlatformLabel();
     }
 
+    function clearUrlInput() {
+      const input = document.getElementById("urlInput");
+      if (input) {
+        input.value = "";
+        input.focus();
+      }
+      const preview = document.getElementById("previewCard");
+      if (preview) {
+        preview.style.display = "none";
+      }
+      clearAlerts();
+      syncDetectedPlatformLabel();
+    }
+
+    async function pasteFromClipboard() {
+      clearAlerts();
+      if (!navigator.clipboard || !navigator.clipboard.readText) {
+        showError("Clipboard paste is not supported in this browser context. Paste directly with Ctrl + V.");
+        return;
+      }
+      try {
+        const text = await navigator.clipboard.readText();
+        const input = document.getElementById("urlInput");
+        if (input && text) {
+          input.value = text.trim();
+          input.focus();
+          syncDetectedPlatformLabel();
+        }
+      } catch (err) {
+        showError("Could not read clipboard automatically. Paste your link directly with Ctrl + V.");
+      }
+    }
+
+    function updateAuthHelperText() {
+      const browser = document.getElementById("browserSelect").value;
+      const note = document.getElementById("authHelperNote");
+      if (!note) return;
+      if (browser === "none") {
+        note.textContent =
+          "Public mode uses server/cookies.txt auth if configured. For age-restricted or login-gated items, select a logged-in browser locally or provide a matching cookies.txt file.";
+      } else {
+        note.textContent = `Selected ${browser.toUpperCase()} session cookies for local extraction. Make sure you are signed into the target site in ${browser.toUpperCase()} when running locally.`;
+      }
+    }
+
+    /* ===================================================================== */
+    /* Backend Health Check & Quality Selector                               */
+    /* ===================================================================== */
     function showHealthBanner(message) {
       const el = document.getElementById("healthBanner");
       el.textContent = message;
@@ -564,6 +799,9 @@
       }
     }
 
+    /* ===================================================================== */
+    /* Error & Result Alert Helpers                                          */
+    /* ===================================================================== */
     function showError(msg) {
       const el = document.getElementById("errorBanner");
       el.textContent = msg;
@@ -577,6 +815,9 @@
       document.getElementById("saveLink").style.display = "none";
     }
 
+    /* ===================================================================== */
+    /* Inspect, Download & Job Status Polling                                */
+    /* ===================================================================== */
     async function inspectUrl() {
       clearAlerts();
       const url = document.getElementById("urlInput").value.trim();
@@ -675,6 +916,9 @@
       }, 800);
     }
 
+    /* ===================================================================== */
+    /* PWA Install Prompt & Service Worker Registration                      */
+    /* ===================================================================== */
     let deferredInstallPrompt = null;
 
     function isIosDevice() {
@@ -707,51 +951,4 @@
 
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
-      deferredInstallPrompt = e;
-      syncInstallButtonState();
-    });
-
-    window.addEventListener("appinstalled", () => {
-      deferredInstallPrompt = null;
-      syncInstallButtonState();
-      showInstallHint("OmniFetch is installed on your device.");
-    });
-
-    async function triggerPwaInstall() {
-      if (isStandaloneMode()) {
-        showInstallHint("OmniFetch is already running in standalone app mode.");
-        return;
-      }
-
-      if (deferredInstallPrompt) {
-        deferredInstallPrompt.prompt();
-        await deferredInstallPrompt.userChoice;
-        deferredInstallPrompt = null;
-        syncInstallButtonState();
-        return;
-      }
-
-      if (isIosDevice()) {
-        showInstallHint(
-          "On iPhone/iPad (Safari): tap Share (square with arrow) and choose \"Add to Home Screen\"."
-        );
-        return;
-      }
-
-      showInstallHint(
-        "On Windows (Chrome/Edge): click the Install icon in the address bar, or open the browser menu (⋮ / •••) and select \"Cast, save, and share → Install OmniFetch\" or \"Apps → Install this site as an app\"."
-      );
-    }
-
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/static/sw.js").catch(() => {});
-        syncInstallButtonState();
-      });
-    }
-
-    syncInstallButtonState();
-    checkServerHealth();
-  </script>
-</body>
-</html>
+      deferredInstallPrompt =
