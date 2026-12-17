@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 import uuid
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import yt_dlp
@@ -26,6 +26,28 @@ BASE_DIR = Path(__file__).resolve().parent
 DOWNLOAD_DIR = BASE_DIR / "downloads"
 STATIC_DIR = BASE_DIR / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
+FAVICON_FILE = STATIC_DIR / "favicon.ico"
+ICON_PNG_FILE = STATIC_DIR / "icon-192.png"
+LOGO_SVG_FILE = STATIC_DIR / "logo.svg"
+
+FAVICON_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
+    "<rect width='64' height='64' rx='16' fill='#0b0f19'/>"
+    "<rect x='2' y='2' width='60' height='60' rx='14' fill='none' stroke='#3b82f6' stroke-width='3'/>"
+    "<path d='M32 15v24m0 0-10-10m10 10 10-10M18 47h28' "
+    "stroke='#3b82f6' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/>"
+    "</svg>"
+)
+
+LOGO_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 64' role='img' aria-label='OmniFetch Logo'>"
+    "<rect x='4' y='6' width='52' height='52' rx='14' fill='#0b0f19' stroke='#3b82f6' stroke-width='3'/>"
+    "<path d='M30 17v21m0 0-8-8m8 8 8-8M18 45h24' "
+    "stroke='#3b82f6' stroke-width='4' stroke-linecap='round' stroke-linejoin='round' fill='none'/>"
+    "<text x='68' y='41' fill='#f1f5f9' font-family='system-ui, -apple-system, Segoe UI, Roboto, sans-serif' "
+    "font-size='28' font-weight='800' letter-spacing='-0.6'>Omni<tspan fill='#3b82f6'>Fetch</tspan></text>"
+    "</svg>"
+)
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -64,8 +86,20 @@ DOWNLOAD_DIR.mkdir(exist_ok=True)
 STATIC_DIR.mkdir(exist_ok=True)
 
 
+def ensure_brand_assets() -> None:
+    """Ensure static/logo.svg exists so /static/logo.svg and /logo.svg always resolve."""
+    try:
+        if not LOGO_SVG_FILE.exists() or LOGO_SVG_FILE.stat().st_size == 0:
+            LOGO_SVG_FILE.write_text(LOGO_SVG, encoding="utf-8")
+            logger.info("Generated brand logo SVG at '%s'.", LOGO_SVG_FILE)
+    except OSError as exc:
+        logger.warning("Could not write brand logo SVG '%s': %s", LOGO_SVG_FILE, exc)
+
+
 def check_runtime_requirements() -> None:
     """Validate required local files and external tools at startup."""
+    ensure_brand_assets()
+
     if not INDEX_FILE.exists():
         logger.error(
             "Startup check failed: '%s' is missing. Create static/index.html to serve the web UI.",
@@ -342,6 +376,42 @@ def build_base_opts(url: str, browser: Optional[str] = None) -> dict[str, Any]:
     return apply_ytdlp_auth(opts, browser=browser)
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    if FAVICON_FILE.is_file() and FAVICON_FILE.stat().st_size > 0:
+        return FileResponse(
+            path=str(FAVICON_FILE),
+            media_type="image/x-icon",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    if ICON_PNG_FILE.is_file() and ICON_PNG_FILE.stat().st_size > 0:
+        return FileResponse(
+            path=str(ICON_PNG_FILE),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    return Response(
+        content=FAVICON_SVG,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/logo.svg", include_in_schema=False)
+def logo():
+    if LOGO_SVG_FILE.is_file() and LOGO_SVG_FILE.stat().st_size > 0:
+        return FileResponse(
+            path=str(LOGO_SVG_FILE),
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    return Response(
+        content=LOGO_SVG,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @app.get("/health")
 def health_check():
     active_cookies = resolve_cookie_file()
@@ -349,6 +419,8 @@ def health_check():
         "status": "ok",
         "index_exists": INDEX_FILE.exists(),
         "index_bytes": INDEX_FILE.stat().st_size if INDEX_FILE.exists() else 0,
+        "favicon_exists": FAVICON_FILE.exists() or ICON_PNG_FILE.exists(),
+        "logo_exists": LOGO_SVG_FILE.exists() or True,
         "ffmpeg_installed": shutil.which("ffmpeg") is not None,
         "cookies_file_active": active_cookies is not None,
         "cookies_file_path": str(active_cookies) if active_cookies is not None else None,
