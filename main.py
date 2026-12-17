@@ -2,11 +2,12 @@
 from datetime import datetime, timezone
 import logging
 import os
+from pathlib import Path
 import re
 import shutil
 import threading
-from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+from urllib.parse import urlparse
 import uuid
 
 from fastapi import FastAPI, HTTPException
@@ -25,6 +26,39 @@ BASE_DIR = Path(__file__).resolve().parent
 DOWNLOAD_DIR = BASE_DIR / "downloads"
 STATIC_DIR = BASE_DIR / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
+
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+
+ALLOWED_BROWSERS = {"chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium", "safari"}
+
+
+def get_cookie_file_candidates() -> list[Path]:
+    """Build ordered cookie file candidates, honoring OMNIFETCH_COOKIE_FILE if set."""
+    candidates: list[Path] = []
+    env_cookie = os.environ.get("OMNIFETCH_COOKIE_FILE", "").strip()
+    if env_cookie:
+        candidates.append(Path(env_cookie))
+    candidates.extend([
+        Path("/etc/secrets/cookies.txt"),
+        BASE_DIR / "cookies.txt",
+    ])
+    return candidates
+
+
+def resolve_cookie_file() -> Optional[Path]:
+    """Return the first existing, non-empty Netscape cookies.txt file."""
+    for candidate in get_cookie_file_candidates():
+        try:
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                return candidate
+        except OSError:
+            continue
+    return None
+
 
 DOWNLOAD_DIR.mkdir(exist_ok=True)
 STATIC_DIR.mkdir(exist_ok=True)
@@ -52,6 +86,14 @@ def check_runtime_requirements() -> None:
     else:
         logger.info("Startup check passed: FFmpeg detected on PATH.")
 
+    active_cookies = resolve_cookie_file()
+    if active_cookies is not None:
+        logger.info("Cookie fallback active using '%s'.", active_cookies)
+    else:
+        logger.info(
+            "No cookies.txt found; using browser cookies (when selected) or anonymous access."
+        )
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -78,6 +120,24 @@ class DownloadRequest(BaseModel):
     browser: Optional[str] = None
     start_time: Optional[str] = None  # e.g., "00:30", "01:15:00", or "90"
     end_time: Optional[str] = None    # e.g., "01:45", "01:16:30", or "135"
+
+
+def validate_and_normalize_url(raw_url: str, empty_message: str) -> str:
+    """Validate that the URL is a clean http(s) URL without control characters."""
+    url = (raw_url or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail=empty_message)
+    if any(ch in url for ch in ("\r", "\n", "\x00")):
+        raise HTTPException(status_code=400, detail="URL contains invalid control characters.")
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail="URL must start with http:// or https://.",
+        )
+    parsed = urlparse(url)
+    if not parsed.netloc:
+        raise HTTPException(status_code=400, detail="URL is missing a valid domain name.")
+    return url
 
 
 def parse_timestamp_to_seconds(raw: Optional[str], label: str) -> Optional[float]:
@@ -158,12 +218,36 @@ def format_friendly_error(raw_error: str, mode: str = "video", browser: Optional
             "downloaded or converted by OmniFetch."
         )
 
-    if any(k in lower for k in ("login", "sign in", "private", "cookies", "authentication", "403", "forbidden")):
-        cookie_hint = (
-            f"Make sure you are logged into the site in '{browser}' or try another browser."
-            if browser and browser.lower() != "none"
-            else "Select a logged-in browser under 'Session Cookies (Auth)' and retry."
+    if any(k in lower for k in ("captcha", "verify you are human", "unusual traffic", "challenge")):
+        return (
+            "The target platform triggered a human verification / anti-bot challenge for this request. "
+            "Export a fresh Netscape cookies.txt while logged in to a browser session and place it in "
+            "/etc/secrets/cookies.txt (Render) or ./cookies.txt (local), or retry after a short pause."
         )
+
+    if any(k in lower for k in ("could not copy chrome cookie database", "permission denied", "locked", "sqlite3.operationalerror")):
+        return (
+            "Could not read browser cookies because the browser profile or cookie database is locked or unavailable. "
+            "Close Chrome/Edge completely, select Firefox, or place a valid cookies.txt file in /etc/secrets/cookies.txt (Render) or ./cookies.txt (local)."
+        )
+
+    if any(k in lower for k in ("login", "sign in", "private", "cookies", "authentication", "403", "forbidden", "bot")):
+        has_cookie_file = resolve_cookie_file() is not None
+        if browser and browser.lower() != "none":
+            cookie_hint = (
+                f"Make sure you are logged into the site in '{browser}' (closed if Chrome/Edge), "
+                "try Firefox, or provide a fresh cookies.txt."
+            )
+        elif has_cookie_file:
+            cookie_hint = (
+                "Your cookies.txt session may have expired or lack access to this specific post/account—"
+                "export a fresh cookies.txt while logged in and update it."
+            )
+        else:
+            cookie_hint = (
+                "Select a logged-in browser under 'Session Cookies (Auth)' or add cookies.txt "
+                "(/etc/secrets/cookies.txt on Render or ./cookies.txt locally) and retry."
+            )
         return f"Access to this post or video is restricted or requires authentication. {cookie_hint}"
 
     if any(k in lower for k in ("unsupported url", "not a valid url", "incomplete url", "no suitable info extractor")):
@@ -195,25 +279,79 @@ def format_friendly_error(raw_error: str, mode: str = "video", browser: Optional
     return f"OmniFetch could not process this link: {first_line}"
 
 
-def build_base_opts(browser: Optional[str] = None) -> dict:
-    opts = {
+def apply_platform_profile(opts: dict[str, Any], url: str) -> dict[str, Any]:
+    """Tune headers and referer for Facebook, Threads, LinkedIn, YouTube, TikTok, and Instagram."""
+    host = (urlparse(url).hostname or "").lower()
+    headers: dict[str, str] = {
+        "User-Agent": DEFAULT_USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-Dest": "document",
+        "Upgrade-Insecure-Requests": "1",
+    }
+
+    if "facebook.com" in host or "fb.watch" in host or "fb.com" in host:
+        headers["Referer"] = "https://www.facebook.com/"
+    elif "threads.net" in host or "threads.com" in host:
+        headers["Referer"] = "https://www.threads.net/"
+    elif "linkedin.com" in host or "lnkd.in" in host:
+        headers["Referer"] = "https://www.linkedin.com/"
+    elif "youtube.com" in host or "youtu.be" in host:
+        headers["Referer"] = "https://www.youtube.com/"
+    elif "tiktok.com" in host:
+        headers["Referer"] = "https://www.tiktok.com/"
+    elif "instagram.com" in host:
+        headers["Referer"] = "https://www.instagram.com/"
+
+    opts["http_headers"] = headers
+    return opts
+
+
+def apply_ytdlp_auth(opts: dict[str, Any], browser: Optional[str] = None) -> dict[str, Any]:
+    """Apply selected browser cookies, or fall back to cookies.txt when browser is none/unset."""
+    selected = (browser or "").strip().lower()
+    if selected and selected != "none":
+        if selected not in ALLOWED_BROWSERS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported browser '{browser}'. Choose None or a supported browser.",
+            )
+        opts["cookiesfrombrowser"] = (selected,)
+        return opts
+
+    cookie_file = resolve_cookie_file()
+    if cookie_file is not None:
+        opts["cookiefile"] = str(cookie_file)
+
+    return opts
+
+
+def build_base_opts(url: str, browser: Optional[str] = None) -> dict[str, Any]:
+    opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "extractor_retries": 3,
+        "extractor_retries": 4,
+        "retries": 4,
+        "fragment_retries": 4,
+        "socket_timeout": 30,
     }
-    if browser and browser.lower() != "none":
-        opts["cookiesfrombrowser"] = (browser.lower(),)
-    return opts
+    apply_platform_profile(opts, url)
+    return apply_ytdlp_auth(opts, browser=browser)
 
 
 @app.get("/health")
 def health_check():
+    active_cookies = resolve_cookie_file()
     return {
         "status": "ok",
         "index_exists": INDEX_FILE.exists(),
         "index_bytes": INDEX_FILE.stat().st_size if INDEX_FILE.exists() else 0,
         "ffmpeg_installed": shutil.which("ffmpeg") is not None,
+        "cookies_file_active": active_cookies is not None,
+        "cookies_file_path": str(active_cookies) if active_cookies is not None else None,
     }
 
 
@@ -237,16 +375,12 @@ def serve_ui():
 
 @app.post("/api/inspect")
 def inspect_link(req: InspectRequest):
-    url = req.url.strip()
-    if not url:
-        raise HTTPException(status_code=400, detail="Please paste a URL before clicking Preview.")
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(
-            status_code=400,
-            detail="URL must start with http:// or https://.",
-        )
+    url = validate_and_normalize_url(
+        req.url,
+        empty_message="Please paste a URL before clicking Preview.",
+    )
 
-    opts = build_base_opts(req.browser)
+    opts = build_base_opts(url, req.browser)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             raw_info = ydl.extract_info(url, download=False)
@@ -273,6 +407,7 @@ def inspect_link(req: InspectRequest):
 
 def run_download_job(
     job_id: str,
+    url: str,
     req: DownloadRequest,
     start_sec: Optional[float],
     end_sec: Optional[float],
@@ -290,7 +425,13 @@ def run_download_job(
             jobs[job_id]["progress"] = 99.0
             jobs[job_id]["status"] = "converting"
 
-    opts = build_base_opts(req.browser)
+    try:
+        opts = build_base_opts(url, req.browser)
+    except HTTPException as exc:
+        jobs[job_id]["status"] = "error"
+        jobs[job_id]["error"] = str(exc.detail)
+        return
+
     out_template = str(DOWNLOAD_DIR / f"%(title).80s_{job_id[:6]}.%(ext)s")
     opts["outtmpl"] = out_template
     opts["progress_hooks"] = [progress_hook]
@@ -333,7 +474,7 @@ def run_download_job(
 
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(req.url.strip(), download=True)
+            info = ydl.extract_info(url, download=True)
             if not info:
                 raise ValueError("Extractor returned empty media details during download.")
 
@@ -366,13 +507,14 @@ def run_download_job(
 
 @app.post("/api/download")
 def start_download(req: DownloadRequest):
-    url = req.url.strip()
-    if not url:
-        raise HTTPException(status_code=400, detail="Please enter a URL before downloading.")
-    if not url.startswith(("http://", "https://")):
+    url = validate_and_normalize_url(
+        req.url,
+        empty_message="Please enter a URL before downloading.",
+    )
+    if req.browser and req.browser.strip().lower() not in ({"none"} | ALLOWED_BROWSERS):
         raise HTTPException(
             status_code=400,
-            detail="URL must start with http:// or https://.",
+            detail=f"Unsupported browser '{req.browser}'. Choose None or a supported browser.",
         )
 
     try:
@@ -392,7 +534,7 @@ def start_download(req: DownloadRequest):
 
     thread = threading.Thread(
         target=run_download_job,
-        args=(job_id, req, start_sec, end_sec),
+        args=(job_id, url, req, start_sec, end_sec),
         daemon=True,
     )
     thread.start()
