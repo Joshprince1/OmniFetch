@@ -467,6 +467,28 @@ def apply_ytdlp_auth(opts: dict[str, Any], browser: Optional[str] = None) -> dic
     return opts
 
 
+def sanitize_filename(name: str, fallback: str = "download", max_len: int = 80) -> str:
+    """Repair mojibake, strip ellipses/control chars, and keep a safe filename."""
+    if not name:
+        return fallback
+    text = name
+    if any(ch in text for ch in ("?", "?", "?", "?", "\ufffd")):
+        try:
+            repaired = text.encode("latin-1", errors="strict").decode("utf-8", errors="ignore")
+            if repaired:
+                text = repaired
+        except UnicodeEncodeError:
+            pass
+    text = text.replace("?", " ").replace("...", " ")
+    text = re.sub(r"[\x00-\x1f\x7f<>:\"/\\|?*]+", " ", text)
+    text = text.encode("ascii", errors="ignore").decode("ascii")
+    text = re.sub(r"[^A-Za-z0-9._\- ]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ._-")
+    if not text:
+        text = fallback
+    return text[:max_len].rstrip(" ._-") or fallback
+
+
 def build_js_runtimes() -> dict[str, dict[str, str]]:
     """Build deterministic yt-dlp js_runtimes config across Windows and Render."""
     explicit_deno = os.getenv("DENO_PATH") or shutil.which("deno")
@@ -783,6 +805,46 @@ def clear_all_files():
         )
 
     return {"deleted_count": deleted_count}
+
+
+@app.get("/api/download/{job_id}/file")
+def download_job_file(job_id: str):
+    """Serve a completed job's output file by job_id to avoid encoding/ellipsis bugs."""
+    job = jobs.get(job_id) if "jobs" in globals() and isinstance(globals()["jobs"], dict) else None
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "completed":
+        raise HTTPException(status_code=409, detail="Job is not completed yet")
+
+    raw_path = job.get("file_path") or job.get("filepath") or job.get("output_path") or job.get("path")
+    if not raw_path:
+        raise HTTPException(status_code=404, detail="Output file path missing")
+
+    target = Path(raw_path).resolve()
+    base_dir = Path(job.get("output_dir") or "downloads").resolve()
+    if base_dir not in target.parents and target != base_dir:
+        raise HTTPException(status_code=403, detail="Invalid file path")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File no longer exists on disk")
+
+    safe_name = sanitize_filename(
+        job.get("filename") or target.stem,
+        fallback=f"omnifetch_{job_id[:8]}",
+    )
+    ext = target.suffix.lower() or ".bin"
+    download_name = safe_name if safe_name.lower().endswith(ext) else f"{safe_name}{ext}"
+
+    media_types = {
+        ".mp4": "video/mp4",
+        ".webm": "video/webm",
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+    }
+    return FileResponse(
+        path=str(target),
+        media_type=media_types.get(ext, "application/octet-stream"),
+        filename=download_name,
+    )
 
 
 @app.get("/api/file/{filename}")
