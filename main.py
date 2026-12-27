@@ -1,11 +1,14 @@
 ﻿from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import threading
+import time
 from typing import Any, Optional
 from urllib.parse import urlparse
 import uuid
@@ -57,6 +60,40 @@ DEFAULT_USER_AGENT = (
 
 ALLOWED_BROWSERS = {"chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium", "safari"}
 
+TRANSIENT_MARKERS = (
+    "timed out",
+    "timeout",
+    "temporary failure",
+    "connection reset",
+    "connection aborted",
+    "10054",
+    "502",
+    "503",
+    "504",
+    "incomplete read",
+)
+
+
+@dataclass(frozen=True)
+class RuntimeStatus:
+    """Snapshot of required files, external binaries, and active auth cookies."""
+
+    index_exists: bool
+    index_bytes: int
+    favicon_exists: bool
+    logo_exists: bool
+    ffmpeg_path: Optional[str]
+    cookies_file_path: Optional[str]
+    yt_dlp_version: str
+
+    @property
+    def ffmpeg_installed(self) -> bool:
+        return self.ffmpeg_path is not None
+
+    @property
+    def cookies_file_active(self) -> bool:
+        return self.cookies_file_path is not None
+
 
 def get_cookie_file_candidates() -> list[Path]:
     """Build ordered cookie file candidates, honoring OMNIFETCH_COOKIE_FILE if set."""
@@ -96,7 +133,30 @@ def ensure_brand_assets() -> None:
         logger.warning("Could not write brand logo SVG '%s': %s", LOGO_SVG_FILE, exc)
 
 
-def check_runtime_requirements() -> None:
+def collect_runtime_status() -> RuntimeStatus:
+    """Compute a fresh RuntimeStatus snapshot."""
+    index_exists = INDEX_FILE.exists()
+    index_bytes = INDEX_FILE.stat().st_size if index_exists else 0
+    favicon_exists = (
+        (FAVICON_FILE.is_file() and FAVICON_FILE.stat().st_size > 0)
+        or (ICON_PNG_FILE.is_file() and ICON_PNG_FILE.stat().st_size > 0)
+    )
+    logo_exists = LOGO_SVG_FILE.is_file() and LOGO_SVG_FILE.stat().st_size > 0
+    ffmpeg_path = shutil.which("ffmpeg")
+    active_cookies = resolve_cookie_file()
+    yt_dlp_version = getattr(getattr(yt_dlp, "version", None), "__version__", "unknown")
+    return RuntimeStatus(
+        index_exists=index_exists,
+        index_bytes=index_bytes,
+        favicon_exists=favicon_exists,
+        logo_exists=logo_exists,
+        ffmpeg_path=ffmpeg_path,
+        cookies_file_path=str(active_cookies) if active_cookies is not None else None,
+        yt_dlp_version=yt_dlp_version,
+    )
+
+
+def check_runtime_requirements() -> RuntimeStatus:
     """Validate required local files and external tools at startup."""
     ensure_brand_assets()
 
@@ -113,33 +173,43 @@ def check_runtime_requirements() -> None:
     else:
         logger.info("Startup check passed: found '%s'.", INDEX_FILE)
 
-    if shutil.which("ffmpeg") is None:
+    status = collect_runtime_status()
+
+    if not status.ffmpeg_installed:
         logger.warning(
             "FFmpeg not found on PATH. Video/audio merging, MP3 conversion, and clip trimming require FFmpeg."
         )
     else:
-        logger.info("Startup check passed: FFmpeg detected on PATH.")
+        logger.info("Startup check passed: FFmpeg detected at '%s'.", status.ffmpeg_path)
 
-    active_cookies = resolve_cookie_file()
-    if active_cookies is not None:
-        logger.info("Cookie fallback active using '%s'.", active_cookies)
+    if status.cookies_file_active:
+        logger.info("Cookie fallback active using '%s'.", status.cookies_file_path)
     else:
         logger.info(
             "No cookies.txt found; using browser cookies (when selected) or anonymous access."
         )
 
+    return status
+
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
-    check_runtime_requirements()
+async def lifespan(app_instance: FastAPI):
+    app_instance.state.runtime = check_runtime_requirements()
     yield
 
 
 app = FastAPI(title="OmniFetch", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-# In-memory job tracker
+# In-memory job tracker (guarded by jobs_lock for thread safety)
 jobs: dict[str, dict] = {}
+jobs_lock = threading.Lock()
+
+
+def update_job(job_id: str, **fields: Any) -> None:
+    with jobs_lock:
+        if job_id in jobs:
+            jobs[job_id].update(fields)
 
 
 class InspectRequest(BaseModel):
@@ -313,6 +383,41 @@ def format_friendly_error(raw_error: str, mode: str = "video", browser: Optional
     return f"OmniFetch could not process this link: {first_line}"
 
 
+def is_transient_error(exc: Exception) -> bool:
+    """Return True for bounded network/socket/5xx errors safe to retry."""
+    text = str(exc).lower()
+    return any(marker in text for marker in TRANSIENT_MARKERS)
+
+
+def extract_with_retry(
+    ydl: yt_dlp.YoutubeDL,
+    url: str,
+    *,
+    download: bool,
+    attempts: int = 3,
+    job_id: Optional[str] = None,
+) -> Any:
+    """Wrap yt_dlp.extract_info with bounded backoff for transient failures."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return ydl.extract_info(url, download=download)
+        except Exception as exc:
+            if attempt >= attempts or not is_transient_error(exc):
+                raise
+            sleep_s = min(8.0, (2 ** (attempt - 1))) + random.uniform(0.1, 0.5)
+            logger.warning(
+                "Transient yt-dlp error on attempt %d/%d for %s: %s (retrying in %.2fs)",
+                attempt,
+                attempts,
+                url,
+                exc,
+                sleep_s,
+            )
+            if job_id:
+                update_job(job_id, status="downloading", speed=f"retry {attempt}/{attempts}")
+            time.sleep(sleep_s)
+
+
 def apply_platform_profile(opts: dict[str, Any], url: str) -> dict[str, Any]:
     """Tune headers and referer for Facebook, Threads, LinkedIn, YouTube, TikTok, and Instagram."""
     host = (urlparse(url).hostname or "").lower()
@@ -414,16 +519,18 @@ def logo():
 
 @app.get("/health")
 def health_check():
-    active_cookies = resolve_cookie_file()
+    status = collect_runtime_status()
     return {
-        "status": "ok",
-        "index_exists": INDEX_FILE.exists(),
-        "index_bytes": INDEX_FILE.stat().st_size if INDEX_FILE.exists() else 0,
-        "favicon_exists": FAVICON_FILE.exists() or ICON_PNG_FILE.exists(),
-        "logo_exists": LOGO_SVG_FILE.exists() or True,
-        "ffmpeg_installed": shutil.which("ffmpeg") is not None,
-        "cookies_file_active": active_cookies is not None,
-        "cookies_file_path": str(active_cookies) if active_cookies is not None else None,
+        "status": "ok" if status.ffmpeg_installed else "degraded",
+        "index_exists": status.index_exists,
+        "index_bytes": status.index_bytes,
+        "favicon_exists": status.favicon_exists,
+        "logo_exists": status.logo_exists,
+        "ffmpeg_installed": status.ffmpeg_installed,
+        "ffmpeg_path": status.ffmpeg_path,
+        "yt_dlp_version": status.yt_dlp_version,
+        "cookies_file_active": status.cookies_file_active,
+        "cookies_file_path": status.cookies_file_path,
     }
 
 
@@ -455,7 +562,7 @@ def inspect_link(req: InspectRequest):
     opts = build_base_opts(url, req.browser)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            raw_info = ydl.extract_info(url, download=False)
+            raw_info = extract_with_retry(ydl, url, download=False, attempts=3)
             if not raw_info:
                 raise ValueError("No media metadata was returned for this link.")
             info = ydl.sanitize_info(raw_info)
@@ -484,24 +591,21 @@ def run_download_job(
     start_sec: Optional[float],
     end_sec: Optional[float],
 ):
-    jobs[job_id]["status"] = "downloading"
+    update_job(job_id, status="downloading")
 
     def progress_hook(d: dict):
         if d["status"] == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             downloaded = d.get("downloaded_bytes", 0)
             pct = round((downloaded / total) * 100, 1) if total else 0.0
-            jobs[job_id]["progress"] = pct
-            jobs[job_id]["speed"] = d.get("_speed_str", "").strip()
+            update_job(job_id, progress=pct, speed=d.get("_speed_str", "").strip())
         elif d["status"] == "finished":
-            jobs[job_id]["progress"] = 99.0
-            jobs[job_id]["status"] = "converting"
+            update_job(job_id, progress=99.0, status="converting")
 
     try:
         opts = build_base_opts(url, req.browser)
     except HTTPException as exc:
-        jobs[job_id]["status"] = "error"
-        jobs[job_id]["error"] = str(exc.detail)
+        update_job(job_id, status="error", error=str(exc.detail))
         return
 
     out_template = str(DOWNLOAD_DIR / f"%(title).80s_{job_id[:6]}.%(ext)s")
@@ -546,7 +650,7 @@ def run_download_job(
 
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+            info = extract_with_retry(ydl, url, download=True, attempts=2, job_id=job_id)
             if not info:
                 raise ValueError("Extractor returned empty media details during download.")
 
@@ -566,14 +670,13 @@ def run_download_job(
                     "Download finished, but the final MP4/MP3 file was not found in downloads/."
                 )
 
-            jobs[job_id]["status"] = "completed"
-            jobs[job_id]["progress"] = 100.0
-            jobs[job_id]["filename"] = final_file.name
+            update_job(job_id, status="completed", progress=100.0, filename=final_file.name)
     except Exception as e:
         logger.warning("Download job %s failed: %s", job_id, e)
-        jobs[job_id]["status"] = "error"
-        jobs[job_id]["error"] = format_friendly_error(
-            str(e), mode=req.mode, browser=req.browser
+        update_job(
+            job_id,
+            status="error",
+            error=format_friendly_error(str(e), mode=req.mode, browser=req.browser),
         )
 
 
@@ -595,14 +698,15 @@ def start_download(req: DownloadRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
     job_id = str(uuid.uuid4())
-    jobs[job_id] = {
-        "id": job_id,
-        "status": "queued",
-        "progress": 0.0,
-        "speed": "",
-        "filename": None,
-        "error": None,
-    }
+    with jobs_lock:
+        jobs[job_id] = {
+            "id": job_id,
+            "status": "queued",
+            "progress": 0.0,
+            "speed": "",
+            "filename": None,
+            "error": None,
+        }
 
     thread = threading.Thread(
         target=run_download_job,
@@ -615,10 +719,11 @@ def start_download(req: DownloadRequest):
 
 @app.get("/api/status/{job_id}")
 def get_status(job_id: str):
-    job = jobs.get(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail=f"Download job '{job_id}' was not found.")
-    return job
+    with jobs_lock:
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail=f"Download job '{job_id}' was not found.")
+        return dict(job)
 
 
 @app.get("/api/files")
