@@ -467,11 +467,20 @@ def apply_ytdlp_auth(opts: dict[str, Any], browser: Optional[str] = None) -> dic
     return opts
 
 
+def build_js_runtimes() -> dict[str, dict[str, str]]:
+    """Build deterministic yt-dlp js_runtimes config across Windows and Render."""
+    explicit_deno = os.getenv("DENO_PATH") or shutil.which("deno")
+    if explicit_deno:
+        return {"deno": {"path": explicit_deno}}
+    return {"deno": {}}
+
+
 def build_base_opts(url: str, browser: Optional[str] = None) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        "js_runtimes": build_js_runtimes(),
         "extractor_retries": 4,
         "retries": 4,
         "fragment_retries": 4,
