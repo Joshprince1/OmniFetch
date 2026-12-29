@@ -472,7 +472,7 @@ def sanitize_filename(name: str, fallback: str = "download", max_len: int = 80) 
     if not name:
         return fallback
     text = name
-    if any(ch in text for ch in ("?", "?", "?", "?", "\ufffd")):
+    if any(ch in text for ch in ("\u00c3", "\u00e2", "\u00f0", "\u00c2", "\ufffd")):
         try:
             repaired = text.encode("latin-1", errors="strict").decode("utf-8", errors="ignore")
             if repaired:
