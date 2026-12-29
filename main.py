@@ -701,7 +701,7 @@ def run_download_job(
                     "Download finished, but the final MP4/MP3 file was not found in downloads/."
                 )
 
-            update_job(job_id, status="completed", progress=100.0, filename=final_file.name)
+            update_job(job_id, status="completed", progress=100.0, filename=final_file.name, file_path=str(final_file))
     except Exception as e:
         logger.warning("Download job %s failed: %s", job_id, e)
         update_job(
@@ -817,11 +817,13 @@ def download_job_file(job_id: str):
         raise HTTPException(status_code=409, detail="Job is not completed yet")
 
     raw_path = job.get("file_path") or job.get("filepath") or job.get("output_path") or job.get("path")
+    if not raw_path and job.get("filename"):
+        raw_path = str(resolve_safe_download_path(job["filename"]))
     if not raw_path:
         raise HTTPException(status_code=404, detail="Output file path missing")
 
     target = Path(raw_path).resolve()
-    base_dir = Path(job.get("output_dir") or "downloads").resolve()
+    base_dir = Path(job.get("output_dir") or DOWNLOAD_DIR).resolve()
     if base_dir not in target.parents and target != base_dir:
         raise HTTPException(status_code=403, detail="Invalid file path")
     if not target.is_file():
