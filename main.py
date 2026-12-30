@@ -810,7 +810,10 @@ def clear_all_files():
 @app.get("/api/download/{job_id}/file")
 def download_job_file(job_id: str):
     """Serve a completed job's output file by job_id to avoid encoding/ellipsis bugs."""
-    job = jobs.get(job_id) if "jobs" in globals() and isinstance(globals()["jobs"], dict) else None
+    with jobs_lock:
+        raw_job = jobs.get(job_id)
+        job = dict(raw_job) if isinstance(raw_job, dict) else None
+
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     if job.get("status") != "completed":

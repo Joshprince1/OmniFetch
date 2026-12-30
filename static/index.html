@@ -617,8 +617,7 @@
             'params' : {}
           };
         </script>
-        <script data-cfasync="false" src="https://bellnewyork.org/22/b5c885c8c1b14b04347b05821c9ac97d"></script>
-      </div>
+</div>
 
       <div id="banner320x50" class="ad-banner-320x50">
         <script>
@@ -630,8 +629,7 @@
             'params' : {}
           };
         </script>
-        <script data-cfasync="false" src="https://bellnewyork.org/22/fe2dca0be3deb23392936c82f696ceaa"></script>
-      </div>
+</div>
     </div>
 
     <!-- PWA Install & Android APK Footer -->
@@ -864,6 +862,11 @@
       document.getElementById("barFill").style.width = "5%";
       document.getElementById("statusText").textContent = "Starting extraction...";
       document.getElementById("pctText").textContent = "0%";
+      const prevLink = document.getElementById("saveLink");
+      if (prevLink) {
+        prevLink.style.display = "none";
+        prevLink.removeAttribute("href");
+      }
 
       try {
         const res = await fetch("/api/download", {
@@ -900,9 +903,11 @@
             document.getElementById("statusText").textContent = "Ready!";
             document.getElementById("fetchBtn").disabled = false;
             const link = document.getElementById("saveLink");
-            link.href = `/api/file/${encodeURIComponent(job.filename)}`;
-            link.textContent = `Download ${job.filename}`;
-            link.style.display = "block";
+            if (job.filename) {
+              link.href = `/api/file/${encodeURIComponent(job.filename)}?v=${encodeURIComponent(jobId)}`;
+              link.textContent = `Download ${job.filename}`;
+              link.style.display = "block";
+            }
           } else if (job.status === "error") {
             clearInterval(interval);
             document.getElementById("fetchBtn").disabled = false;
